@@ -122,24 +122,24 @@
       }
       .panel {
         width: 100%;
-        background: rgba(170, 215, 255, .05);
-        border: 1px solid rgba(190, 230, 255, .30);
+        background: rgba(255, 255, 255, .015);
+        border: 1px solid rgba(200, 235, 255, .16);
         border-radius: 18px;
-        backdrop-filter: blur(18px) saturate(1.35);
-        -webkit-backdrop-filter: blur(18px) saturate(1.35);
+        backdrop-filter: blur(10px) saturate(1.3);
+        -webkit-backdrop-filter: blur(10px) saturate(1.3);
         padding: 12px 16px 14px;
-        box-shadow: 0 10px 40px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.16);
-        text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 9px rgba(0,0,0,.8);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+        text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 9px rgba(0,0,0,.85);
       }
       .panel[hidden] { display: none; }
       .toggle-btn {
         min-height: 42px;
         padding: 9px 30px;
         border-radius: 999px;
-        border: 1px solid rgba(190, 230, 255, .32);
-        background: rgba(170, 215, 255, .06);
-        backdrop-filter: blur(16px) saturate(1.35);
-        -webkit-backdrop-filter: blur(16px) saturate(1.35);
+        border: 1px solid rgba(200, 235, 255, .20);
+        background: rgba(255, 255, 255, .02);
+        backdrop-filter: blur(10px) saturate(1.3);
+        -webkit-backdrop-filter: blur(10px) saturate(1.3);
         color: #eaf7ff;
         font-size: 14px;
         letter-spacing: .3em;
@@ -152,7 +152,7 @@
         align-items: center;
         gap: 8px;
       }
-      .toggle-btn:hover { background: rgba(170, 215, 255, .14); }
+      .toggle-btn:hover { background: rgba(255, 255, 255, .07); }
       .toggle-btn:active { transform: scale(.97); }
       .toggle-btn .chev { font-size: 11px; letter-spacing: 0; text-indent: 0; color: rgba(170,225,255,.9); }
       .panel-row {
@@ -185,7 +185,7 @@
         min-height: 36px;
         cursor: pointer;
       }
-      label.ctl input[type="range"] { width: 92px; accent-color: #7fd4ff; min-height: 36px; cursor: pointer; }
+      label.ctl input[type="range"] { width: 92px; accent-color: #7fd4ff; min-height: 36px; cursor: pointer; background: transparent; }
       .switch { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; gap: 8px; font-size: 13px; }
       .switch input[type="checkbox"] {
         appearance: auto; width: 22px; height: 22px; margin: 0;
@@ -211,15 +211,15 @@
         min-height: 38px;
         padding: 8px 18px;
         border-radius: 999px;
-        border: 1px solid rgba(160, 220, 255, .45);
-        background: rgba(90, 180, 255, .16);
+        border: 1px solid rgba(180, 225, 255, .28);
+        background: rgba(255, 255, 255, .03);
         color: #eaf7ff;
         font-size: 13.5px;
         letter-spacing: .06em;
         cursor: pointer;
         font-family: inherit;
       }
-      .btn:hover { background: rgba(90, 180, 255, .3); }
+      .btn:hover { background: rgba(255, 255, 255, .09); }
       .btn:active { transform: scale(.97); }
       .hint {
         width: 100%;
@@ -314,6 +314,7 @@
         var merryEl = document.querySelector(".merry");
         var W = 0, H = 0, DPR = 1;
         var treeCY = 0, treeHVal = 300;
+        var targetTreeH = 300, targetTreeCY = 0, panelHCur = 76, treeInit = false;
 
         function resize() {
           DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -321,15 +322,11 @@
           canvas.width = Math.round(W * DPR);
           canvas.height = Math.round(H * DPR);
           ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-          var panelH = panelEl ? panelEl.offsetHeight + 18 : 76;
-          var availH = Math.max(260, H - panelH);
-          treeHVal = Math.min(availH * 0.76, W * 1.28);
-          treeCY = availH * 0.48;
-          if (merryEl) {
-            var mTop = treeCY + treeHVal * 0.70;
-            var mMax = H - panelH - 92;
-            merryEl.style.top = Math.round(Math.max(60, Math.min(mTop, mMax))) + "px";
-          }
+          panelHCur = panelEl ? panelEl.offsetHeight + 18 : 76;
+          var availH = Math.max(260, H - panelHCur);
+          targetTreeH = Math.min(availH * 0.76, W * 1.28);
+          targetTreeCY = availH * 0.48;
+          if (!treeInit) { treeHVal = targetTreeH; treeCY = targetTreeCY; treeInit = true; }
           buildStars();
         }
 
@@ -470,10 +467,37 @@
           }
           return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + alpha.toFixed(3) + ")";
         }
+        /* perf: palette colors depend only on the color index, so compute the
+           "r,g,b" strings once per frame instead of once per particle */
+        var frameCols = null;
+        function computeFrameColors() {
+          if (state.theme === "rainbow") { frameCols = null; return; }
+          var pal = PALETTES[state.theme] || PALETTES.ice;
+          var bf = Math.min(1, (performance.now() - blendStartPerf) / BLEND_MS);
+          var e = bf * bf * (3 - 2 * bf);
+          var op = PALETTES[prevTheme] || PALETTES.ice;
+          frameCols = [];
+          for (var i = 0; i < pal.length; i++) {
+            var c = pal[i];
+            if (bf < 1) {
+              var o = op[i % op.length];
+              c = [Math.round(o[0] + (c[0] - o[0]) * e),
+                   Math.round(o[1] + (c[1] - o[1]) * e),
+                   Math.round(o[2] + (c[2] - o[2]) * e)];
+            }
+            frameCols.push(c[0] + "," + c[1] + "," + c[2]);
+          }
+        }
+        function colStr(p, time, alpha) {
+          if (frameCols) return "rgba(" + frameCols[p.cIdx % frameCols.length] + "," + alpha.toFixed(3) + ")";
+          return particleColor(p, time, alpha);
+        }
 
         /* ---------- tree particles ---------- */
-        var TREE_N = 9000;
+        var TREE_N = 15000;
+        var FILL_N = 6000;
         var tree = [];
+        var fill = [];
         function profile(t) {
           var base = 0.05 + 0.98 * Math.pow(1 - t, 0.88);
           var u = (t * 6) % 1;
@@ -483,7 +507,7 @@
         function buildTree() {
           tree = [];
           for (var i = 0; i < TREE_N; i++) {
-            var rim = Math.random() < 0.55;
+            var rim = Math.random() < 0.62;
             var t;
             if (rim) {
               var tier = Math.floor(Math.random() * 6);
@@ -518,13 +542,44 @@
             p.tz = Math.sin(ang) * maxR * radial;
             p.ty = 0.5 - t - (rim ? 0.012 : 0);
           }
+          /* interior fill particles: spread through the whole volume so the
+             enlarged tree keeps the density of the shrunken one */
+          fill = [];
+          for (var fi = 0; fi < FILL_N; fi++) {
+            var ft = Math.pow(Math.random(), 0.8);
+            var fmaxR = profile(ft);
+            var fradial = 0.10 + 0.78 * Math.sqrt(Math.random());
+            var fang = Math.random() * Math.PI * 2;
+            var fsa = Math.random() * Math.PI * 2;
+            var fsp = Math.acos(2 * Math.random() - 1);
+            var fsr = 1.25 + Math.random() * 1.5;
+            var fp = {
+              t: ft, rim: false,
+              sx: fsr * Math.sin(fsp) * Math.cos(fsa),
+              sy: (Math.random() - 0.5) * 2.6,
+              sz: fsr * Math.sin(fsp) * Math.sin(fsa),
+              size: 0.20 + Math.random() * 0.34,
+              discA: Math.random() * Math.PI * 2,
+              discR: 0.15 + Math.pow(Math.random(), 0.7) * 1.2,
+              cIdx: Math.floor(Math.random() * 9),
+              hueBase: Math.random() * 360,
+              twPhase: Math.random() * Math.PI * 2,
+              twSpeed: 0.3 + Math.random() * 0.9,
+              delay: Math.random() * 0.9,
+              dur: 2.0 + Math.random() * 1.5
+            };
+            fp.tx = Math.cos(fang) * fmaxR * fradial;
+            fp.tz = Math.sin(fang) * fmaxR * fradial;
+            fp.ty = 0.5 - ft;
+            fill.push(fp);
+          }
         }
 
         /* ---------- light pool ---------- */
         var pool = [];
         function buildPool() {
           pool = [];
-          for (var i = 0; i < 260; i++) {
+          for (var i = 0; i < 340; i++) {
             var a = Math.random() * Math.PI * 2;
             var r = Math.sqrt(Math.random());
             pool.push({
@@ -550,6 +605,13 @@
           }
         }
         var trail = [];
+        /* light strands winding around the tree: main bright one plus two
+           dimmer, phase-shifted companions tinted with the theme color */
+        var RIBBONS = [
+          { turns: 4,   phase: 0,              rS: 1.07, aM: 1.0,  wM: 1.0,  tint: -1 },
+          { turns: 5.5, phase: Math.PI,        rS: 1.04, aM: 0.55, wM: 0.75, tint: 1 },
+          { turns: 3,   phase: Math.PI * 0.55, rS: 1.10, aM: 0.42, wM: 0.65, tint: 3 }
+        ];
         var SNOW_MAX = 420, snow = [];
         function buildSnow() {
           snow = [];
@@ -580,6 +642,22 @@
         var gatherStart = null;
         function startGather() { gatherStart = performance.now(); }
         function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+        /* scatter cloud -> nebula disc -> tree position for one particle */
+        function particlePos(p, introT, pd, discSpin, cosT, sinT) {
+          var da = p.discA + discSpin;
+          var dlx = Math.cos(da) * p.discR, dlz = Math.sin(da) * p.discR;
+          var bx = p.sx + (dlx - p.sx) * pd;
+          var by = p.sy + (-dlz * sinT - 0.04 - p.sy) * pd;
+          var bz = p.sz + (dlz * cosT - p.sz) * pd;
+          var gp = Math.min(1, Math.max(0, (introT - 3.6 - p.delay * 1.0) / p.dur));
+          var e = easeOut(gp);
+          var ix = bx + (p.tx - bx) * e;
+          var iy = by + (p.ty - by) * e;
+          var iz = bz + (p.tz - bz) * e;
+          var spinExtra = (1 - e) * Math.PI * 2.2;
+          var cs = Math.cos(spinExtra), sn = Math.sin(spinExtra);
+          return { x: ix * cs - iz * sn, y: iy, z: ix * sn + iz * cs, e: e };
+        }
 
         /* ---------- top snowflake ---------- */
         function drawSnowflake(x, y, R, time) {
@@ -613,13 +691,36 @@
 
         /* ---------- main loop ---------- */
         var lastTs = 0;
+        var perfEMA = 16, qFrames = 0, quality = 0;
         function frame(ts) {
           requestAnimationFrame(frame);
           var time = ts / 1000;
           var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
           lastTs = ts;
 
+          /* adaptive quality: if the frame rate dips, trim the costly glow
+             passes first so the motion stays smooth and density stays high */
+          perfEMA = perfEMA * 0.95 + dt * 1000 * 0.05;
+          if (++qFrames >= 90) {
+            qFrames = 0;
+            if (perfEMA > 27 && quality < 2) quality++;
+            else if (perfEMA < 14.5 && quality > 0) quality--;
+          }
+          computeFrameColors();
+
           if (!dragging) { rot += (0.08 * state.spin + rotVel * 60 * dt) * dt; rotVel *= 0.95; }
+
+          /* smooth grow/shrink when the panel opens or closes */
+          if (treeInit) {
+            var easeK = Math.min(1, dt * 4.2);
+            treeHVal += (targetTreeH - treeHVal) * easeK;
+            treeCY += (targetTreeCY - treeCY) * easeK;
+            if (merryEl) {
+              var mTop2 = treeCY + treeHVal * 0.70;
+              var mMax2 = H - panelHCur - 92;
+              merryEl.style.top = Math.round(Math.max(60, Math.min(mTop2, mMax2))) + "px";
+            }
+          }
 
           ctx.fillStyle = "#000000";
           ctx.fillRect(0, 0, W, H);
@@ -672,37 +773,43 @@
             var tw = 0.55 + 0.45 * Math.sin(time * pp.twSpeed * (0.4 + state.flicker) + pp.twPhase);
             var al = 0.30 * tw * bright * formP;
             if (al <= 0.01) continue;
-            ctx.fillStyle = particleColor(pp, time, al);
+            ctx.fillStyle = colStr(pp, time, al);
             ctx.beginPath();
             ctx.ellipse(pr.x, pr.y, pp.size * 2.4 * pr.s, pp.size * 0.85 * pr.s, 0, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          /* ribbon spiral (behind front particles: draw first) */
+          /* ribbon spirals (behind front particles: draw first) */
           if (state.ribbonOn && state.lightOn && formP > 0.02) {
-            var steps = 300;
-            var prev = null;
-            for (var ri = 0; ri <= steps; ri++) {
-              var s01 = ri / steps;
-              var tt = 1 - s01;
-              var rr = profile(tt) * 1.07;
-              var yy = -0.55 + s01 * 1.13;
-              if (s01 > 0.84) { rr += (s01 - 0.84) * 2.9; yy += (s01 - 0.84) * 0.55; }
-              var ang = s01 * Math.PI * 2 * 4 + rot;
-              var px = Math.cos(ang - rot) * rr;
-              var pz = Math.sin(ang - rot) * rr;
-              var pt = project(px, yy, pz);
-              if (prev) {
-                var front = pt.z < 0.25;
-                ctx.strokeStyle = "rgba(240,252,255," + ((front ? 0.8 : 0.18) * Math.min(1, bright) * formP).toFixed(3) + ")";
-                ctx.lineWidth = front ? 1.1 : 0.7;
-                ctx.shadowColor = "rgba(190,235,255,1)";
-                ctx.shadowBlur = front ? 10 : 3;
-                ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+            var rSteps = quality === 2 ? 150 : 210;
+            for (var rb = 0; rb < RIBBONS.length; rb++) {
+              var rc = RIBBONS[rb];
+              var rCol = rc.tint >= 0 && frameCols ? frameCols[rc.tint % frameCols.length] : "240,252,255";
+              var rprev = null;
+              for (var ri = 0; ri <= rSteps; ri++) {
+                var s01 = ri / rSteps;
+                var tt = 1 - s01;
+                var rr = profile(tt) * rc.rS;
+                var yy = -0.55 + s01 * 1.13;
+                if (s01 > 0.84) { rr += (s01 - 0.84) * 2.9; yy += (s01 - 0.84) * 0.55; }
+                var rang = s01 * Math.PI * 2 * rc.turns + rc.phase;
+                var pt = project(Math.cos(rang) * rr, yy, Math.sin(rang) * rr);
+                if (rprev) {
+                  var front = pt.z < 0.25;
+                  var ra = (front ? 0.8 : 0.18) * rc.aM * Math.min(1, bright) * formP;
+                  if (front && rb === 0) {
+                    /* wide soft under-stroke replaces the costly shadowBlur glow */
+                    ctx.strokeStyle = "rgba(170,225,255," + (ra * 0.30).toFixed(3) + ")";
+                    ctx.lineWidth = 3.2;
+                    ctx.beginPath(); ctx.moveTo(rprev.x, rprev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+                  }
+                  ctx.strokeStyle = "rgba(" + rCol + "," + ra.toFixed(3) + ")";
+                  ctx.lineWidth = (front ? 1.1 : 0.7) * rc.wM;
+                  ctx.beginPath(); ctx.moveTo(rprev.x, rprev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+                }
+                rprev = pt;
               }
-              prev = pt;
             }
-            ctx.shadowBlur = 0;
           }
 
           /* tree particles: scatter cloud -> nebula disc -> tree */
@@ -713,31 +820,39 @@
           tiltP = tiltP * tiltP * (3 - 2 * tiltP);
           var discTilt = 1.25 + (0.38 - 1.25) * tiltP + Math.sin(introT * 0.9) * 0.07;
           var cosT = Math.cos(discTilt), sinT = Math.sin(discTilt);
+          /* particles grow slightly with the tree so the big state stays dense */
+          var sizeK = Math.max(0.85, Math.min(1.3, treeH / 540));
+          /* interior fill layer: fills the gaps that appear when enlarged */
+          var fillN = quality === 0 ? fill.length : Math.floor(fill.length * (quality === 1 ? 0.7 : 0.45));
+          for (var fi2 = 0; fi2 < fillN; fi2++) {
+            var fp2 = fill[fi2];
+            var fpos = particlePos(fp2, introT, pd, discSpin, cosT, sinT);
+            var fprj = project(fpos.x, fpos.y, fpos.z);
+            var ftwk = 0.5 + 0.5 * Math.sin(time * fp2.twSpeed * (0.3 + state.flicker * 1.4) + fp2.twPhase);
+            var falpha = (0.14 + 0.42 * ftwk) * bright * (0.30 + 0.70 * fpos.e);
+            if (falpha <= 0.012) continue;
+            var frad = fp2.size * fprj.s * (0.7 + 0.5 * ftwk) * sizeK * 1.8;
+            ctx.fillStyle = colStr(fp2, time, Math.min(1, falpha));
+            if (frad < 1.6) { ctx.fillRect(fprj.x - frad, fprj.y - frad, frad * 2, frad * 2); }
+            else { ctx.beginPath(); ctx.arc(fprj.x, fprj.y, frad, 0, Math.PI * 2); ctx.fill(); }
+          }
           for (var ti = 0; ti < tree.length; ti++) {
             var p = tree[ti];
-            var da = p.discA + discSpin;
-            var dlx = Math.cos(da) * p.discR, dlz = Math.sin(da) * p.discR;
-            var bx = p.sx + (dlx - p.sx) * pd;
-            var by = p.sy + (-dlz * sinT - 0.04 - p.sy) * pd;
-            var bz = p.sz + (dlz * cosT - p.sz) * pd;
-            var gp = Math.min(1, Math.max(0, (introT - 3.6 - p.delay * 1.0) / p.dur));
-            var e = easeOut(gp);
-            var ix = bx + (p.tx - bx) * e;
-            var iy = by + (p.ty - by) * e;
-            var iz = bz + (p.tz - bz) * e;
-            var spinExtra = (1 - e) * Math.PI * 2.2;
-            var cs = Math.cos(spinExtra), sn = Math.sin(spinExtra);
-            var jx = ix * cs - iz * sn, jz = ix * sn + iz * cs;
-            var prj = project(jx, iy, jz);
+            var pos = particlePos(p, introT, pd, discSpin, cosT, sinT);
+            var prj = project(pos.x, pos.y, pos.z);
             var twk = 0.5 + 0.5 * Math.sin(time * p.twSpeed * (0.3 + state.flicker * 1.4) + p.twPhase);
-            var alpha = (0.22 + 0.78 * twk) * bright * (0.30 + 0.70 * e);
+            var alpha = (0.22 + 0.78 * twk) * bright * (0.30 + 0.70 * pos.e);
             if (p.rim) alpha *= 1.3; else alpha *= 0.8;
             if (alpha <= 0.012) continue;
-            var rad = p.size * prj.s * (0.72 + 0.5 * twk);
-            ctx.fillStyle = particleColor(p, time, alpha * (p.rim ? 0.16 : 0.10));
-            ctx.beginPath(); ctx.arc(prj.x, prj.y, rad * 3.2, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = particleColor(p, time, Math.min(1, alpha));
-            ctx.beginPath(); ctx.arc(prj.x, prj.y, rad, 0, Math.PI * 2); ctx.fill();
+            var rad = p.size * prj.s * (0.72 + 0.5 * twk) * sizeK;
+            /* glow pass is the first thing trimmed when frames get heavy */
+            if (p.rim || quality === 0 || (quality === 1 && (ti & 1) === 0)) {
+              ctx.fillStyle = colStr(p, time, alpha * (p.rim ? 0.16 : 0.10));
+              ctx.beginPath(); ctx.arc(prj.x, prj.y, rad * 3.2, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.fillStyle = colStr(p, time, Math.min(1, alpha));
+            if (rad < 1.15) { ctx.fillRect(prj.x - rad, prj.y - rad, rad * 2, rad * 2); }
+            else { ctx.beginPath(); ctx.arc(prj.x, prj.y, rad, 0, Math.PI * 2); ctx.fill(); }
           }
 
           /* opening: snowflake flyby leaving a particle trail */

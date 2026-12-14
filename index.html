@@ -17,7 +17,7 @@
       html, body { height: 100%; }
       body {
         margin: 0;
-        background: #010208;
+        background: #000000;
         color: #eef7ff;
         font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
         overflow: hidden;
@@ -80,13 +80,20 @@
         .merry { animation: none; }
       }
 
-      .panel {
+      .dock {
         position: fixed;
         left: 50%;
         transform: translateX(-50%);
         bottom: max(10px, env(safe-area-inset-bottom, 0px));
         z-index: 6;
         width: min(960px, calc(100% - 20px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .panel {
+        width: 100%;
         background: rgba(8, 14, 28, .72);
         border: 1px solid rgba(150, 215, 255, .22);
         border-radius: 18px;
@@ -95,6 +102,29 @@
         padding: 12px 16px 14px;
         box-shadow: 0 10px 40px rgba(0,0,0,.55);
       }
+      .panel[hidden] { display: none; }
+      .toggle-btn {
+        min-height: 42px;
+        padding: 9px 30px;
+        border-radius: 999px;
+        border: 1px solid rgba(150, 215, 255, .35);
+        background: rgba(8, 14, 28, .66);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        color: #eaf7ff;
+        font-size: 14px;
+        letter-spacing: .3em;
+        text-indent: .3em;
+        cursor: pointer;
+        font-family: inherit;
+        box-shadow: 0 6px 24px rgba(0,0,0,.45);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .toggle-btn:hover { background: rgba(30, 60, 100, .66); }
+      .toggle-btn:active { transform: scale(.97); }
+      .toggle-btn .chev { font-size: 11px; letter-spacing: 0; text-indent: 0; color: rgba(170,225,255,.9); }
       .panel-row {
         display: flex;
         flex-wrap: wrap;
@@ -182,7 +212,8 @@
     <div class="signature" aria-hidden="true">署名 · <b>H</b></div>
     <div class="merry" aria-hidden="true">Merry Christmas</div>
 
-    <div class="panel" role="group" aria-label="圣诞树效果设置">
+    <div class="dock">
+    <div class="panel" id="panel" role="group" aria-label="圣诞树效果设置" hidden>
       <div class="panel-row">
         <div class="group">
           <span class="group-label">飘雪</span>
@@ -235,13 +266,15 @@
         <div class="hint">手指或鼠标拖动画面可以转动圣诞树</div>
       </div>
     </div>
+    <button type="button" class="toggle-btn" id="panelToggle" aria-expanded="false" aria-controls="panel">功能<span class="chev" aria-hidden="true">▴</span></button>
+    </div>
 
     <script>
       (function () {
         "use strict";
         var canvas = document.getElementById("scene");
         var ctx = canvas.getContext("2d");
-        var panelEl = document.querySelector(".panel");
+        var panelEl = document.querySelector(".dock");
         var merryEl = document.querySelector(".merry");
         var W = 0, H = 0, DPR = 1;
         var treeCY = 0, treeHVal = 300;
@@ -252,11 +285,15 @@
           canvas.width = Math.round(W * DPR);
           canvas.height = Math.round(H * DPR);
           ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-          var panelH = panelEl ? panelEl.offsetHeight + 18 : 170;
+          var panelH = panelEl ? panelEl.offsetHeight + 18 : 76;
           var availH = Math.max(260, H - panelH);
-          treeHVal = Math.min(availH * 0.60, W * 1.02);
-          treeCY = availH * 0.44;
-          if (merryEl) merryEl.style.top = Math.round(treeCY + treeHVal * 0.74) + "px";
+          treeHVal = Math.min(availH * 0.76, W * 1.28);
+          treeCY = availH * 0.48;
+          if (merryEl) {
+            var mTop = treeCY + treeHVal * 0.70;
+            var mMax = H - panelH - 92;
+            merryEl.style.top = Math.round(Math.max(60, Math.min(mTop, mMax))) + "px";
+          }
           buildStars();
         }
 
@@ -277,6 +314,14 @@
           $("spin").addEventListener("input", function () { state.spin = this.value / 10; });
           $("ribbonOn").addEventListener("change", function () { state.ribbonOn = this.checked; });
           $("replay").addEventListener("click", function () { startGather(); });
+          var toggle = $("panelToggle"), panelBox = $("panel");
+          toggle.addEventListener("click", function () {
+            var open = panelBox.hasAttribute("hidden");
+            if (open) { panelBox.removeAttribute("hidden"); } else { panelBox.setAttribute("hidden", ""); }
+            toggle.setAttribute("aria-expanded", open ? "true" : "false");
+            toggle.querySelector(".chev").textContent = open ? "▾" : "▴";
+            resize();
+          });
           var sw = document.querySelectorAll(".swatch");
           for (var i = 0; i < sw.length; i++) {
             sw[i].addEventListener("click", function () {
@@ -289,7 +334,7 @@
 
         /* ---------- palettes ---------- */
         var PALETTES = {
-          ice:     [[168,226,255],[118,199,255],[208,244,255],[255,255,255],[140,236,255],[90,170,250]],
+          ice:     [[168,226,255],[94,234,255],[118,199,255],[208,244,255],[255,255,255],[64,200,255],[140,236,255],[90,170,250],[186,246,255]],
           white:   [[255,255,255],[238,248,255],[220,238,255],[255,255,255],[205,228,250]],
           gold:    [[255,216,130],[255,192,84],[255,242,205],[255,255,255],[255,176,66]],
           pink:    [[255,172,212],[255,122,192],[255,214,238],[255,255,255],[244,96,168]],
@@ -345,13 +390,13 @@
         }
 
         /* ---------- tree particles ---------- */
-        var TREE_N = 2400;
+        var TREE_N = 4300;
         var tree = [];
         function skirt(t) { return 0.93 + 0.15 * Math.abs(Math.sin(t * Math.PI * 6)); }
         function buildTree() {
           tree = [];
           for (var i = 0; i < TREE_N; i++) {
-            var rim = Math.random() < 0.34;
+            var rim = Math.random() < 0.52;
             var t;
             if (rim) {
               var tier = Math.floor(Math.random() * 6);
@@ -367,12 +412,12 @@
             var sp = Math.acos(2 * Math.random() - 1);
             var sr = 1.25 + Math.random() * 1.5;
             tree.push({
-              t: t, radial: radial, ang: ang,
+              t: t, radial: radial, ang: ang, rim: rim,
               sx: sr * Math.sin(sp) * Math.cos(sa),
               sy: (Math.random() - 0.5) * 2.6,
               sz: sr * Math.sin(sp) * Math.sin(sa),
-              size: 0.7 + Math.random() * 1.9,
-              cIdx: Math.floor(Math.random() * 6),
+              size: rim ? 0.85 + Math.random() * 1.5 : 0.5 + Math.random() * 1.35,
+              cIdx: Math.floor(Math.random() * 9),
               hueBase: Math.random() * 360,
               twPhase: Math.random() * Math.PI * 2,
               twSpeed: 0.6 + Math.random() * 1.8,
@@ -408,7 +453,7 @@
         var stars = [];
         function buildStars() {
           stars = [];
-          var n = Math.round((W * H) / 9000);
+          var n = Math.round((W * H) / 6200);
           for (var i = 0; i < n; i++) {
             stars.push({ x: Math.random() * W, y: Math.random() * H * 0.92,
               r: 0.4 + Math.random() * 1.1, ph: Math.random() * Math.PI * 2,
@@ -453,8 +498,8 @@
           ctx.strokeStyle = "rgba(255,255,255,0.95)";
           ctx.lineWidth = Math.max(1.4, R * 0.07);
           ctx.lineCap = "round";
-          ctx.shadowColor = "rgba(170,225,255,0.95)";
-          ctx.shadowBlur = 18;
+          ctx.shadowColor = "rgba(180,230,255,1)";
+          ctx.shadowBlur = 30;
           for (var k = 0; k < 6; k++) {
             ctx.save();
             ctx.rotate((Math.PI / 3) * k);
@@ -485,7 +530,7 @@
 
           if (!dragging) { rot += (0.12 * state.spin + rotVel * 60 * dt) * dt; rotVel *= 0.95; }
 
-          ctx.fillStyle = "#010208";
+          ctx.fillStyle = "#000000";
           ctx.fillRect(0, 0, W, H);
 
           /* stars */
@@ -529,23 +574,24 @@
 
           /* ribbon spiral (behind front particles: draw first) */
           if (state.ribbonOn && state.lightOn) {
-            var steps = 220;
+            var steps = 300;
             var prev = null;
             for (var ri = 0; ri <= steps; ri++) {
               var s01 = ri / steps;
               var tt = 1 - s01;
               var rr = (1 - tt * 0.93) * skirt(tt) * 1.10;
-              if (s01 > 0.86) rr += (s01 - 0.86) * 1.5;
+              var yy = -0.55 + s01 * 1.13;
+              if (s01 > 0.84) { rr += (s01 - 0.84) * 2.9; yy += (s01 - 0.84) * 0.55; }
               var ang = s01 * Math.PI * 2 * 4 + rot;
               var px = Math.cos(ang - rot) * rr;
               var pz = Math.sin(ang - rot) * rr;
-              var pt = project(px, -0.55 + s01 * 1.13, pz);
+              var pt = project(px, yy, pz);
               if (prev) {
                 var front = pt.z < 0.25;
-                ctx.strokeStyle = "rgba(235,250,255," + (front ? 0.55 : 0.16) * Math.min(1, bright) + ")";
-                ctx.lineWidth = front ? 2.1 : 1.2;
-                ctx.shadowColor = "rgba(180,230,255,0.9)";
-                ctx.shadowBlur = front ? 10 : 3;
+                ctx.strokeStyle = "rgba(240,252,255," + (front ? 0.92 : 0.22) * Math.min(1, bright) + ")";
+                ctx.lineWidth = front ? 1.5 : 0.9;
+                ctx.shadowColor = "rgba(190,235,255,1)";
+                ctx.shadowBlur = front ? 14 : 4;
                 ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
               }
               prev = pt;
@@ -567,10 +613,11 @@
             var prj = project(jx, iy, jz);
             var twk = 0.5 + 0.5 * Math.sin(time * p.twSpeed * (0.3 + state.flicker * 1.4) + p.twPhase);
             var alpha = (0.22 + 0.78 * twk) * bright * (0.35 + 0.65 * e);
+            if (p.rim) alpha *= 1.45;
             if (alpha <= 0.012) continue;
-            var rad = p.size * prj.s * (0.8 + 0.5 * twk);
-            ctx.fillStyle = particleColor(p, time, alpha * 0.16);
-            ctx.beginPath(); ctx.arc(prj.x, prj.y, rad * 3.1, 0, Math.PI * 2); ctx.fill();
+            var rad = p.size * prj.s * (0.8 + 0.5 * twk) * (p.rim ? 1.18 : 1);
+            ctx.fillStyle = particleColor(p, time, alpha * (p.rim ? 0.30 : 0.22));
+            ctx.beginPath(); ctx.arc(prj.x, prj.y, rad * 3.9, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = particleColor(p, time, Math.min(1, alpha));
             ctx.beginPath(); ctx.arc(prj.x, prj.y, rad, 0, Math.PI * 2); ctx.fill();
           }
@@ -578,8 +625,15 @@
 
           /* top snowflake */
           if (state.lightOn) {
-            var flakeR = treeH * 0.055 * (0.92 + 0.08 * Math.sin(time * 1.6));
-            drawSnowflake(cx, cy - treeH * 0.58, flakeR, time);
+            var flakeR = treeH * 0.078 * (0.92 + 0.08 * Math.sin(time * 1.6));
+            var fx0 = cx, fy0 = cy - treeH * 0.55;
+            var halo = ctx.createRadialGradient(fx0, fy0, 0, fx0, fy0, flakeR * 3.4);
+            halo.addColorStop(0, "rgba(200,235,255," + (0.38 * Math.min(1, bright)).toFixed(3) + ")");
+            halo.addColorStop(0.45, "rgba(150,215,255," + (0.16 * Math.min(1, bright)).toFixed(3) + ")");
+            halo.addColorStop(1, "rgba(150,215,255,0)");
+            ctx.fillStyle = halo;
+            ctx.beginPath(); ctx.arc(fx0, fy0, flakeR * 3.4, 0, Math.PI * 2); ctx.fill();
+            drawSnowflake(fx0, fy0, flakeR, time);
           }
 
           /* snowfall */

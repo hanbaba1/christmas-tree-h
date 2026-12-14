@@ -833,13 +833,21 @@
         }
 
         /* ---------- fireworks ---------- */
-        /* rockets rise from the bottom of the screen and burst into
-           colorful sparks; about half of the bursts also form a pet
-           silhouette (cat / dog / rabbit / panda) out of glowing dots */
-        var rockets = [], fwSparks = [], petSparks = [];
+        /* rockets rise from the ground trailing gold glitter and burst like
+           real display shells. eight real forms rotate at random:
+           chrysanthemum (full sphere, fine trails, inner shell), peony
+           (trail-less color sphere), willow + brocade crown (gold / silver
+           with long drooping trails), ring, palm (thick radiating fronds
+           shedding leaves), strobe stars and crackle. about two bursts in
+           five form a pet silhouette (cat / dog / rabbit / panda) out of
+           glowing dots instead. sparks are drawn as thin bright streaks
+           along their motion with a white-hot core, never coarse dots */
+        var rockets = [], fwSparks = [], petSparks = [], fwFlashes = [];
         var nextLaunchAt = 0;
-        function fwColor(hue, alpha) {
-          var c = hsl2rgb(hue, 1, 0.62);
+        var FW_TYPES = ["chrys", "peony", "willow", "brocade", "ring", "palm", "strobe", "crackle"];
+        var FW_CAP = PERF_TIER === 0 ? 430 : (PERF_TIER === 1 ? 640 : 900);
+        function fwRgba(hue, sat, light, alpha) {
+          var c = hsl2rgb(hue, sat, light);
           return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + alpha.toFixed(3) + ")";
         }
         function ringPts(pts, cx, cy, r, n) {
@@ -860,33 +868,35 @@
             pts.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u]);
           }
         }
+        /* pet outlines: dense dot matrices plus separate eye dots, so the
+           silhouette reads clearly instead of a sparse dotted blob */
         function petCat() {
           var p = [];
-          ringPts(p, 0, 0.10, 0.42, 30);
-          segPts(p, -0.36, -0.16, -0.30, -0.60, 6); segPts(p, -0.30, -0.60, -0.04, -0.30, 6);
-          segPts(p, 0.36, -0.16, 0.30, -0.60, 6); segPts(p, 0.30, -0.60, 0.04, -0.30, 6);
-          return p;
+          ringPts(p, 0, 0.10, 0.42, 46);
+          segPts(p, -0.37, -0.15, -0.31, -0.62, 7); segPts(p, -0.31, -0.62, -0.03, -0.30, 7);
+          segPts(p, 0.37, -0.15, 0.31, -0.62, 7); segPts(p, 0.31, -0.62, 0.03, -0.30, 7);
+          return { o: p, e: [[-0.155, -0.01], [0.155, -0.01]] };
         }
         function petDog() {
           var p = [];
-          ringPts(p, 0, 0.06, 0.40, 30);
-          ellipsePts(p, -0.47, -0.02, 0.13, 0.30, 12);
-          ellipsePts(p, 0.47, -0.02, 0.13, 0.30, 12);
-          return p;
+          ringPts(p, 0, 0.06, 0.40, 46);
+          ellipsePts(p, -0.47, -0.04, 0.13, 0.31, 16);
+          ellipsePts(p, 0.47, -0.04, 0.13, 0.31, 16);
+          return { o: p, e: [[-0.15, -0.05], [0.15, -0.05]] };
         }
         function petRabbit() {
           var p = [];
-          ringPts(p, 0, 0.24, 0.36, 28);
-          ellipsePts(p, -0.19, -0.40, 0.105, 0.33, 13);
-          ellipsePts(p, 0.19, -0.40, 0.105, 0.33, 13);
-          return p;
+          ringPts(p, 0, 0.24, 0.36, 42);
+          ellipsePts(p, -0.19, -0.42, 0.105, 0.34, 18);
+          ellipsePts(p, 0.19, -0.42, 0.105, 0.34, 18);
+          return { o: p, e: [[-0.13, 0.15], [0.13, 0.15]] };
         }
         function petPanda() {
           var p = [];
-          ringPts(p, 0, 0.06, 0.42, 32);
-          ringPts(p, -0.40, -0.30, 0.15, 10);
-          ringPts(p, 0.40, -0.30, 0.15, 10);
-          return p;
+          ringPts(p, 0, 0.06, 0.42, 50);
+          ringPts(p, -0.41, -0.31, 0.15, 12);
+          ringPts(p, 0.41, -0.31, 0.15, 12);
+          return { o: p, e: [[-0.16, -0.03], [0.16, -0.03]] };
         }
         var PET_BUILDERS = [petCat, petDog, petRabbit, petPanda];
         function launchRocket() {
@@ -899,109 +909,324 @@
             vy: -Math.sqrt(2 * grav * dist),
             targetY: targetY, grav: grav,
             hue: Math.random() * 360,
-            pet: Math.random() < 0.5
+            wob: Math.random() * Math.PI * 2,
+            pet: Math.random() < 0.4,
+            type: FW_TYPES[Math.floor(Math.random() * FW_TYPES.length)]
           });
         }
-        function burst(rk) {
-          var n = PERF_TIER === 0 ? 64 : (PERF_TIER === 1 ? 96 : 128);
+        function addSpark(x, y, vx, vy, o) {
+          if (fwSparks.length >= FW_CAP) fwSparks.splice(0, fwSparks.length - FW_CAP + 1);
+          fwSparks.push({
+            x: x, y: y, vx: vx, vy: vy, life: 1, age: 0,
+            decay: o.decay, hue: o.hue,
+            sat: o.sat == null ? 1 : o.sat,
+            light: o.light == null ? 0.62 : o.light,
+            size: o.size, trail: o.trail || 0,
+            grav: o.grav == null ? 1 : o.grav,
+            drag: o.drag == null ? 1.2 : o.drag,
+            strobe: !!o.strobe,
+            twSpeed: 5 + Math.random() * 7,
+            twPhase: Math.random() * Math.PI * 2,
+            crackle: !!o.crackle, crackleAt: 0.3 + Math.random() * 0.6,
+            spawn: !!o.spawn, micro: !!o.micro
+          });
+        }
+        /* direction of a star on a spherical shell, projected to 2D: the
+           radial factor sqrt(1-u^2) concentrates stars near full speed,
+           which is what makes a burst read as a round, full sphere */
+        function sphereDir() {
+          var a = Math.random() * Math.PI * 2;
+          var u = Math.random() * 2 - 1;
+          var r = Math.sqrt(Math.max(0, 1 - u * u));
+          return [Math.cos(a) * r, Math.sin(a) * r];
+        }
+        function sphereBurst(rk, n, speed, opt) {
           for (var i = 0; i < n; i++) {
-            var a = Math.random() * Math.PI * 2;
-            var sp = (0.25 + Math.pow(Math.random(), 0.55) * 0.75) * (150 + Math.random() * 130);
-            fwSparks.push({
-              x: rk.x, y: rk.y,
-              vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20,
-              life: 1, decay: 0.45 + Math.random() * 0.55,
-              hue: (rk.hue + i * (360 / n) + (Math.random() - 0.5) * 26 + 360) % 360,
-              size: 1.1 + Math.random() * 1.5,
+            var d = sphereDir();
+            var jitter = opt.shell ? 0.93 + Math.random() * 0.07
+                                   : 0.35 + Math.pow(Math.random(), 0.6) * 0.65;
+            var sp = speed * jitter;
+            var col = opt.color(i);
+            addSpark(rk.x, rk.y, d[0] * sp, d[1] * sp - speed * 0.04, {
+              decay: opt.decay * (0.8 + Math.random() * 0.45),
+              hue: col[0], sat: col[1], light: col[2],
+              size: opt.size * (0.8 + Math.random() * 0.45),
+              trail: opt.trail, grav: opt.grav, drag: opt.drag,
+              strobe: !!opt.strobe, crackle: !!opt.crackle
+            });
+          }
+        }
+        function burstPet(rk) {
+          var data = PET_BUILDERS[Math.floor(Math.random() * PET_BUILDERS.length)]();
+          var R = Math.min(W, H) * (0.17 + Math.random() * 0.045);
+          var hue = Math.random() * 360;
+          var j, pt;
+          for (j = 0; j < data.o.length; j++) {
+            pt = data.o[j];
+            petSparks.push({
+              cx: rk.x, cy: rk.y,
+              tx: rk.x + pt[0] * R, ty: rk.y + pt[1] * R,
+              t: 0, dur: 0.5 + Math.random() * 0.22,
+              life: 1, hue: (hue + Math.random() * 30) % 360,
+              size: 1.55 + Math.random() * 0.75,
               twPhase: Math.random() * Math.PI * 2
             });
           }
-          var cap = PERF_TIER === 0 ? 320 : 640;
-          if (fwSparks.length > cap) fwSparks.splice(0, fwSparks.length - cap);
+          for (j = 0; j < data.e.length; j++) {
+            pt = data.e[j];
+            petSparks.push({
+              cx: rk.x, cy: rk.y,
+              tx: rk.x + pt[0] * R, ty: rk.y + pt[1] * R,
+              t: 0, dur: 0.45 + Math.random() * 0.15,
+              life: 1, hue: hue, size: 2.05,
+              twPhase: Math.random() * Math.PI * 2
+            });
+          }
+          if (petSparks.length > 380) petSparks.splice(0, petSparks.length - 380);
+        }
+        function burst(rk) {
+          fwFlashes.push({ x: rk.x, y: rk.y, r: 26 + Math.random() * 30, life: 1, hue: rk.hue });
+          if (fwFlashes.length > 6) fwFlashes.splice(0, fwFlashes.length - 6);
+          var T = PERF_TIER;
+          var base = Math.min(W, H);
+          var i, a, sp;
           if (rk.pet) {
-            var pts = PET_BUILDERS[Math.floor(Math.random() * PET_BUILDERS.length)]();
-            var R = Math.min(W, H) * (0.15 + Math.random() * 0.05);
-            var hue = Math.random() * 360;
-            for (var j = 0; j < pts.length; j++) {
-              petSparks.push({
-                cx: rk.x, cy: rk.y,
-                tx: rk.x + pts[j][0] * R, ty: rk.y + pts[j][1] * R,
-                t: 0, dur: 0.5 + Math.random() * 0.25,
-                life: 1, hue: (hue + Math.random() * 36) % 360,
-                size: 1.5 + Math.random() * 1.1,
-                twPhase: Math.random() * Math.PI * 2
+            sphereBurst(rk, T === 0 ? 36 : 64, base * 0.30, {
+              shell: false, trail: 0.7, decay: 0.85, size: 1.0, grav: 0.9, drag: 1.25,
+              color: function (k) { return [(rk.hue + k * 137.5) % 360, 1, 0.63]; }
+            });
+            burstPet(rk);
+            return;
+          }
+          if (rk.type === "chrys") {
+            /* chrysanthemum: dense outer shell with fine trails + inner shell */
+            sphereBurst(rk, T === 0 ? 84 : (T === 1 ? 128 : 168), base * 0.44, {
+              shell: true, trail: 1, decay: 0.62, size: 1.05, grav: 0.85, drag: 1.35,
+              color: function (k) { return [(rk.hue + k * 137.5 + (Math.random() - 0.5) * 14 + 360) % 360, 1, 0.63]; }
+            });
+            sphereBurst(rk, T === 0 ? 30 : 52, base * 0.25, {
+              shell: false, trail: 0.8, decay: 0.7, size: 0.9, grav: 0.85, drag: 1.3,
+              color: function (k) { return [(rk.hue + 60 + k * 137.5) % 360, 1, 0.65]; }
+            });
+          } else if (rk.type === "peony") {
+            /* peony: full color sphere, no trails, plump glowing stars */
+            sphereBurst(rk, T === 0 ? 80 : (T === 1 ? 120 : 156), base * 0.42, {
+              shell: false, trail: 0, decay: 0.66, size: 1.5, grav: 0.8, drag: 1.3,
+              color: function (k) { return [(rk.hue + k * 137.5 + (Math.random() - 0.5) * 14 + 360) % 360, 1, 0.66]; }
+            });
+          } else if (rk.type === "willow") {
+            /* willow: gold or silver, thin stars, long trails, heavy droop */
+            var silver = Math.random() < 0.4;
+            sphereBurst(rk, T === 0 ? 56 : (T === 1 ? 84 : 110), base * 0.37, {
+              shell: false, trail: 1.7, decay: 0.30, size: 0.85, grav: 1.3, drag: 0.85,
+              color: function () {
+                return silver ? [215, 0.10, 0.84] : [42 + (Math.random() - 0.5) * 10, 0.95, 0.60];
+              }
+            });
+          } else if (rk.type === "brocade") {
+            /* brocade crown: very dense gold/silver umbrella, slow droop */
+            sphereBurst(rk, T === 0 ? 96 : (T === 1 ? 140 : 184), base * 0.41, {
+              shell: false, trail: 1.25, decay: 0.36, size: 0.95, grav: 1.18, drag: 1.0,
+              color: function () {
+                return Math.random() < 0.55 ? [44, 0.92, 0.60] : [210, 0.10, 0.83];
+              }
+            });
+          } else if (rk.type === "ring") {
+            /* ring: identical speeds on even angles keep a clean circle,
+               with a smaller complementary ring inside */
+            var rn = T === 0 ? 56 : (T === 1 ? 76 : 96);
+            var rsp = base * 0.40;
+            for (i = 0; i < rn; i++) {
+              a = (i / rn) * Math.PI * 2;
+              sp = rsp * (0.995 + Math.random() * 0.01);
+              addSpark(rk.x, rk.y, Math.cos(a) * sp, Math.sin(a) * sp, {
+                decay: 0.6 * (0.85 + Math.random() * 0.3),
+                hue: (rk.hue + i * (360 / rn) * 2) % 360, sat: 1, light: 0.64,
+                size: 1.05, trail: 0.85, grav: 0.5, drag: 1.1
               });
             }
-            if (petSparks.length > 300) petSparks.splice(0, petSparks.length - 300);
+            var rn2 = Math.floor(rn / 2);
+            for (i = 0; i < rn2; i++) {
+              a = (i / rn2) * Math.PI * 2 + 0.06;
+              sp = rsp * 0.6;
+              addSpark(rk.x, rk.y, Math.cos(a) * sp, Math.sin(a) * sp, {
+                decay: 0.6 * (0.85 + Math.random() * 0.3),
+                hue: (rk.hue + 180 + i * (360 / rn2)) % 360, sat: 1, light: 0.64,
+                size: 0.95, trail: 0.85, grav: 0.5, drag: 1.1
+              });
+            }
+          } else if (rk.type === "palm") {
+            /* palm: a few thick fronds radiating out, shedding leaf sparks */
+            var nb = T === 0 ? 10 : (T === 1 ? 13 : 16);
+            for (i = 0; i < nb; i++) {
+              a = (i / nb) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+              sp = base * 0.46 * (0.92 + Math.random() * 0.12);
+              addSpark(rk.x, rk.y, Math.cos(a) * sp, Math.sin(a) * sp, {
+                decay: 0.52, hue: (rk.hue + i * (360 / nb)) % 360, sat: 1, light: 0.62,
+                size: 2.3, trail: 1.5, grav: 1.1, drag: 1.05, spawn: true
+              });
+            }
+            sphereBurst(rk, T === 0 ? 22 : 36, base * 0.20, {
+              shell: false, trail: 0.6, decay: 0.7, size: 0.9, grav: 0.9, drag: 1.25,
+              color: function (k) { return [(rk.hue + k * 137.5) % 360, 1, 0.64]; }
+            });
+          } else if (rk.type === "strobe") {
+            /* strobe: sphere of stars blinking hard on and off */
+            var sHue = rk.hue;
+            sphereBurst(rk, T === 0 ? 72 : (T === 1 ? 108 : 140), base * 0.41, {
+              shell: false, trail: 0.3, decay: 0.42, size: 1.35, grav: 0.8, drag: 1.25, strobe: true,
+              color: function (k) {
+                var m = k % 3;
+                if (m === 0) return [sHue, 1, 0.64];
+                if (m === 1) return [(sHue + 55) % 360, 1, 0.64];
+                return [48, 0.25, 0.90];
+              }
+            });
+          } else {
+            /* crackle: gold sphere whose stars keep popping into tiny
+               white-hot micro sparks as they fall */
+            sphereBurst(rk, T === 0 ? 64 : (T === 1 ? 96 : 124), base * 0.40, {
+              shell: false, trail: 0.5, decay: 0.8, size: 0.8, grav: 0.9, drag: 1.3, crackle: true,
+              color: function () {
+                return Math.random() < 0.7 ? [46, 0.95, 0.66] : [45, 0.30, 0.90];
+              }
+            });
           }
         }
         function drawFireworks(dt, ts, time, introT) {
           if (state.fwOn && introT > 6.5 && ts > nextLaunchAt) {
             launchRocket();
-            if (Math.random() < 0.3) launchRocket();
-            nextLaunchAt = ts + 1500 + Math.random() * 2100;
+            if (Math.random() < 0.32) launchRocket();
+            nextLaunchAt = ts + 1400 + Math.random() * 1900;
           }
-          var i, rk, s, ps;
-          /* rockets: bright head with a short fading trail */
+          var i, rk, s, ps, fl;
+          var G = Math.max(64, H * 0.115);
+          ctx.lineCap = "round";
+          /* burst flashes: a brief white-hot bloom at the break point */
+          for (i = fwFlashes.length - 1; i >= 0; i--) {
+            fl = fwFlashes[i];
+            fl.life -= dt * 3.4;
+            if (fl.life <= 0) { fwFlashes.splice(i, 1); continue; }
+            var fr = fl.r * (1.6 - fl.life * 0.6);
+            var fg = ctx.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, fr);
+            fg.addColorStop(0, "rgba(255,255,255," + (0.5 * fl.life).toFixed(3) + ")");
+            fg.addColorStop(0.35, fwRgba(fl.hue, 1, 0.65, 0.30 * fl.life));
+            fg.addColorStop(1, fwRgba(fl.hue, 1, 0.6, 0));
+            ctx.fillStyle = fg;
+            ctx.beginPath(); ctx.arc(fl.x, fl.y, fr, 0, Math.PI * 2); ctx.fill();
+          }
+          /* rockets: tapering streak, glowing head, sparkling exhaust */
           for (i = rockets.length - 1; i >= 0; i--) {
             rk = rockets[i];
             rk.vy += rk.grav * dt;
-            rk.x += rk.vx * dt; rk.y += rk.vy * dt;
-            if (rk.vy >= -30 || rk.y <= rk.targetY) { burst(rk); rockets.splice(i, 1); continue; }
-            ctx.strokeStyle = fwColor(rk.hue, 0.5);
-            ctx.lineWidth = 1.6;
+            rk.x += rk.vx * dt + Math.sin(time * 9 + rk.wob) * 6 * dt;
+            rk.y += rk.vy * dt;
+            if (rk.vy >= -26 || rk.y <= rk.targetY) { burst(rk); rockets.splice(i, 1); continue; }
+            ctx.strokeStyle = fwRgba(rk.hue, 0.9, 0.70, 0.26);
+            ctx.lineWidth = 3.0;
             ctx.beginPath();
-            ctx.moveTo(rk.x - rk.vx * 0.09, rk.y - rk.vy * 0.09);
+            ctx.moveTo(rk.x - rk.vx * 0.10, rk.y - rk.vy * 0.10);
+            ctx.lineTo(rk.x - rk.vx * 0.045, rk.y - rk.vy * 0.045);
+            ctx.stroke();
+            ctx.strokeStyle = fwRgba(rk.hue, 0.85, 0.78, 0.55);
+            ctx.lineWidth = 1.7;
+            ctx.beginPath();
+            ctx.moveTo(rk.x - rk.vx * 0.045, rk.y - rk.vy * 0.045);
             ctx.lineTo(rk.x, rk.y);
             ctx.stroke();
-            ctx.fillStyle = "rgba(255,255,255,0.95)";
-            ctx.beginPath(); ctx.arc(rk.x, rk.y, 1.9, 0, Math.PI * 2); ctx.fill();
-            if (Math.random() < 0.7) {
-              fwSparks.push({
-                x: rk.x + (Math.random() - 0.5) * 3, y: rk.y + 4,
-                vx: (Math.random() - 0.5) * 22, vy: 26 + Math.random() * 30,
-                life: 0.7, decay: 1.6 + Math.random(),
-                hue: rk.hue, size: 0.8 + Math.random() * 0.8,
-                twPhase: Math.random() * Math.PI * 2
-              });
+            ctx.fillStyle = fwRgba(rk.hue, 1, 0.65, 0.30);
+            ctx.beginPath(); ctx.arc(rk.x, rk.y, 4.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "rgba(255,255,255,0.97)";
+            ctx.beginPath(); ctx.arc(rk.x, rk.y, 1.7, 0, Math.PI * 2); ctx.fill();
+            var emit = PERF_TIER === 0 ? 1 : 2;
+            for (var ei = 0; ei < emit; ei++) {
+              addSpark(rk.x + (Math.random() - 0.5) * 3, rk.y + 3 + Math.random() * 3,
+                (Math.random() - 0.5) * 26 - rk.vx * 0.08, 30 + Math.random() * 42, {
+                  decay: 2.0 + Math.random() * 1.2,
+                  hue: Math.random() < 0.6 ? 44 : rk.hue,
+                  sat: 0.95, light: 0.70, size: 0.65 + Math.random() * 0.5,
+                  trail: 0.4, grav: 0.55, drag: 0.7
+                });
             }
           }
-          /* burst sparks: gravity, drag, twinkle, short trails */
+          /* burst sparks: gravity, drag, twinkle; drawn as fine streaks
+             along the velocity with a white-hot core, or — for trail-less
+             shells — as a soft halo dot with a bright heart */
           for (i = fwSparks.length - 1; i >= 0; i--) {
             s = fwSparks[i];
+            s.age += dt;
             s.life -= dt * s.decay;
             if (s.life <= 0) { fwSparks.splice(i, 1); continue; }
-            var drag = Math.max(0, 1 - 1.15 * dt);
-            s.vx *= drag; s.vy = s.vy * drag + 95 * dt;
+            var dr = Math.max(0, 1 - s.drag * dt);
+            s.vx *= dr; s.vy = s.vy * dr + G * s.grav * dt;
             s.x += s.vx * dt; s.y += s.vy * dt;
-            var tw = 0.65 + 0.35 * Math.sin(time * 9 + s.twPhase);
-            var al = Math.min(1, s.life * 1.4) * tw;
-            ctx.strokeStyle = fwColor(s.hue, al * 0.85);
-            ctx.lineWidth = s.size * 0.8;
-            ctx.beginPath();
-            ctx.moveTo(s.x - s.vx * 0.03, s.y - s.vy * 0.03);
-            ctx.lineTo(s.x, s.y);
-            ctx.stroke();
-            ctx.fillStyle = fwColor(s.hue, al);
-            ctx.beginPath(); ctx.arc(s.x, s.y, s.size * 0.62, 0, Math.PI * 2); ctx.fill();
+            if (s.spawn && Math.random() < dt * 20) {
+              addSpark(s.x, s.y, s.vx * 0.35 + (Math.random() - 0.5) * 26, s.vy * 0.35 + Math.random() * 16, {
+                decay: 1.5 + Math.random(), hue: s.hue, sat: s.sat, light: s.light,
+                size: 0.7, trail: 0.5, grav: 0.9, drag: 1.1
+              });
+            }
+            if (s.crackle && s.age > s.crackleAt && s.life > 0.3) {
+              s.crackleAt = s.age + 0.10 + Math.random() * 0.22;
+              for (var ci2 = 0; ci2 < 2; ci2++) {
+                var ca = Math.random() * Math.PI * 2, cs2 = 24 + Math.random() * 58;
+                addSpark(s.x, s.y, s.vx * 0.3 + Math.cos(ca) * cs2, s.vy * 0.3 + Math.sin(ca) * cs2, {
+                  decay: 3.4 + Math.random() * 1.6,
+                  hue: Math.random() < 0.5 ? 46 : s.hue,
+                  sat: 0.9, light: 0.78, size: 0.55, trail: 0, grav: 0.5, drag: 1.6, micro: true
+                });
+              }
+              if (Math.random() < 0.3) s.life -= 0.25;
+            }
+            var tw = 0.74 + 0.26 * Math.sin(time * s.twSpeed + s.twPhase);
+            var al = Math.pow(Math.max(0, s.life), 0.55) * tw;
+            if (s.strobe) al *= (Math.sin(time * (s.twSpeed + 5) + s.twPhase * 4) > 0.05) ? 1 : 0.05;
+            if (al <= 0.015) continue;
+            if (s.trail > 0.05) {
+              var tl = 0.034 * s.trail;
+              ctx.strokeStyle = fwRgba(s.hue, s.sat, s.light, al * 0.8);
+              ctx.lineWidth = Math.max(0.6, s.size);
+              ctx.beginPath();
+              ctx.moveTo(s.x - s.vx * tl, s.y - s.vy * tl);
+              ctx.lineTo(s.x, s.y);
+              ctx.stroke();
+              ctx.fillStyle = fwRgba(s.hue, Math.min(1, s.sat * 0.35), Math.min(0.94, s.light + 0.26), al);
+              ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(0.5, s.size * 0.52), 0, Math.PI * 2); ctx.fill();
+            } else if (s.micro) {
+              ctx.fillStyle = fwRgba(s.hue, s.sat, 0.85, al);
+              ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2); ctx.fill();
+            } else {
+              ctx.fillStyle = fwRgba(s.hue, s.sat, s.light, al * 0.20);
+              ctx.beginPath(); ctx.arc(s.x, s.y, s.size * 2.3, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = fwRgba(s.hue, s.sat, Math.min(0.9, s.light + 0.08), al);
+              ctx.beginPath(); ctx.arc(s.x, s.y, s.size * 0.95, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = "rgba(255,255,255," + (al * 0.85).toFixed(3) + ")";
+              ctx.beginPath(); ctx.arc(s.x, s.y, s.size * 0.42, 0, Math.PI * 2); ctx.fill();
+            }
           }
-          /* pet silhouettes: dots fly out to the outline, hold, then fade */
+          /* pet silhouettes: dots fly out to the outline, hold their shape
+             for a good moment, then drift down as they fade */
           for (i = petSparks.length - 1; i >= 0; i--) {
             ps = petSparks[i];
             ps.t += dt;
-            if (ps.t > 0.85) ps.life -= dt * 1.15;
+            var holdEnd = 1.55;
+            if (ps.t > holdEnd) ps.life -= dt * 1.05;
             if (ps.life <= 0) { petSparks.splice(i, 1); continue; }
             var u = Math.min(1, ps.t / ps.dur);
             var eu = 1 - Math.pow(1 - u, 3);
-            var fall = Math.max(0, ps.t - ps.dur) * 15;
-            var px = ps.cx + (ps.tx - ps.cx) * eu;
+            var over = Math.max(0, ps.t - holdEnd);
+            var fall = over * over * 26;
+            var sway = Math.sin(time * 1.6 + ps.twPhase) * over * 3;
+            var px = ps.cx + (ps.tx - ps.cx) * eu + sway;
             var py = ps.cy + (ps.ty - ps.cy) * eu + fall;
-            var ptw = 0.7 + 0.3 * Math.sin(time * 7 + ps.twPhase);
-            var pal2 = Math.min(1, ps.life * 1.6) * ptw;
-            ctx.fillStyle = fwColor(ps.hue, pal2 * 0.28);
-            ctx.beginPath(); ctx.arc(px, py, ps.size * 2.5, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = fwColor(ps.hue, pal2);
+            var ptw = 0.78 + 0.22 * Math.sin(time * 6 + ps.twPhase);
+            var palA = Math.min(1, ps.life * 1.5) * ptw;
+            ctx.fillStyle = fwRgba(ps.hue, 1, 0.64, palA * 0.20);
+            ctx.beginPath(); ctx.arc(px, py, ps.size * 2.6, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = fwRgba(ps.hue, 1, 0.66, palA);
             ctx.beginPath(); ctx.arc(px, py, ps.size, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "rgba(255,255,255," + (palA * 0.8).toFixed(3) + ")";
+            ctx.beginPath(); ctx.arc(px, py, ps.size * 0.42, 0, Math.PI * 2); ctx.fill();
           }
         }
 

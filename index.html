@@ -324,7 +324,10 @@
           ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
           panelHCur = panelEl ? panelEl.offsetHeight + 18 : 76;
           var availH = Math.max(260, H - panelHCur);
-          targetTreeH = Math.min(availH * 0.76, W * 1.28);
+          /* keep the whole tree inside the screen on narrow phones: size is
+             capped by width as well as height, so collapsing the panel no
+             longer makes the tree jump to a size that overflows the edges */
+          targetTreeH = Math.min(availH * 0.56, W * 0.84);
           targetTreeCY = availH * 0.48;
           if (!treeInit) { treeHVal = targetTreeH; treeCY = targetTreeCY; treeInit = true; }
           buildStars();
@@ -791,7 +794,7 @@
                 var tt = 1 - s01;
                 var rr = profile(tt) * rc.rS;
                 var yy = -0.55 + s01 * 1.13;
-                if (s01 > 0.84) { rr += (s01 - 0.84) * 2.9; yy += (s01 - 0.84) * 0.55; }
+                if (s01 > 0.84) { rr += (s01 - 0.84) * 1.7; yy += (s01 - 0.84) * 0.40; }
                 var rang = s01 * Math.PI * 2 * rc.turns + rc.phase;
                 var pt = project(Math.cos(rang) * rr, yy, Math.sin(rang) * rr);
                 if (rprev) {
